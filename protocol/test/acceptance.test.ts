@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { evaluateSignRequest, looksAlike, type VaultState } from "../src/acceptance.ts";
 import { address } from "../src/base58.ts";
 import { fromHex } from "../src/bytes.ts";
+import { compareReread } from "../src/reread.ts";
 import { ProtocolError, Reader } from "../src/bytes.ts";
 import { sha256 } from "../src/crypto.ts";
 import { readCompactU16 } from "../src/message.ts";
@@ -111,4 +112,20 @@ test("every Streamflow claim vector gets the expected decision, for the expected
   const claims = load("claims.json").cases;
   assert.ok(claims.length >= 20);
   for (const c of claims) assert.deepEqual(evaluateSignRequest(requestOf(c), state), c.expected, c.name);
+});
+
+test("read first, sign second: every pair compares as expected, and each code passes the rules by itself", () => {
+  const swaps = load("swaps.json");
+  const swapState: VaultState = { ...state, swapFeeOwner: address(swaps.fee_owner), maxSwapFeeBps: swaps.max_swap_fee_bps };
+  const cases = load("reread.json").cases;
+  assert.ok(cases.length >= 20);
+  for (const c of cases) {
+    const check = (hex: string) => {
+      const request = { type: "sign_tx_request" as const, requestId: new Uint8Array(16), signer: state.heldSigners[0]!, message: fromHex(hex) };
+      const d = evaluateSignRequest(request, swapState);
+      if (d.decision !== "accept") throw new Error(`${c.name}: ${d.why}`);
+      return [request, d] as const;
+    };
+    assert.deepEqual(compareReread(...check(c.first_message_hex), ...check(c.second_message_hex)), c.expected, c.name);
+  }
 });

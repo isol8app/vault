@@ -16,8 +16,8 @@ android {
         applicationId = "app.isol8.vault"
         minSdk = 29 // Android 10: spare phones are often old
         targetSdk = 36 // Android 16
-        versionCode = 4
-        versionName = "1.1.2"
+        versionCode = 5
+        versionName = "1.1.3"
     }
 
     buildTypes {

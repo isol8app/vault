@@ -4,7 +4,7 @@ How the isol8 vault signs Jupiter swaps from cold storage, and what it checks. F
 
 ## Goal
 
-Swap any token the vault holds, straight from cold storage, with the vault showing exactly what it signs: what goes in, the **minimum** that comes out, and isol8's fee. A swap is signed with the durable nonce like a send, so the user signs at their own pace; the on-chain minimum makes a late send fail rather than fill at a bad price.
+Swap any token the vault holds, straight from cold storage, with the vault showing exactly what it signs: what goes in, the **minimum** that comes out, and isol8's fee. Like a send, a swap is quick by default (a recent blockhash, about half a minute) or uses the optional durable nonce. Reading has no time limit either way: see below. The on-chain minimum makes a late swap fail rather than fill at a bad price.
 
 ## Jupiter, as it is now
 
@@ -76,6 +76,15 @@ A swap is accepted only if all of these hold, otherwise declined:
 **The trust boundary, stated plainly:** the vault can't simulate the route offline. It relies on Jupiter's program to deliver at least the minimum to the vault's own account, or fail. Jupiter's program is upgradeable by Jupiter, so this is a real dependency, the same one every Jupiter user has. Our part is making sure the instruction can only pay the vault, can only charge isol8's capped fee, and shows true amounts.
 
 **The route plan can't reach the vault's other tokens** (tested 2026-11-21 by simulation on mainnet; see SECURITY.md). Jupiter tracks each step's amount from `in_amount`: a step can only spend what an earlier step produced, from the token account that holds it, and Jupiter checks those accounts after each step. A spliced-in step that spent another token account of the signer was refused (Anchor `RequireKeysEqViolated`, 2502), and so was a second step re-spending the source (its amount was already used up). So a hostile route can't take more than the shown `in_amount`, and can only take output beyond the minimum shown: the same limit slippage already sets.
+
+## Read first, sign second
+
+A quick swap's code expires while the user reads it, so **Show a fresh code** builds the same swap at the current price, and the vault compares the two (PROTOCOL.md §6.2).
+
+- **The minimum stays what was read.** The dashboard lowers the slippage in the fresh quote just enough to keep it. If that would leave under a quarter of the chosen slippage, or under 0.1%, the swap would probably fail, so the fresh quote keeps its own lower minimum and the vault shows the drop.
+- **The network fee never rises:** the price per compute unit is capped to what was read.
+- **Every fresh code is run on the network first,** and compared with the swap first shown, not with the previous code.
+- **How often the minimum holds** (minute prices over 14 to 84 hours per token, 1 January 2027, 1% slippage, 2 minutes of reading): 97 to 100% for SOL and established tokens, 53 to 62% for tokens a few days old. This counted any price at or above the minimum, so with the margin above the real figures are a little lower.
 
 ## Fees
 

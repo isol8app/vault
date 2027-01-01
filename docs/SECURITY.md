@@ -31,7 +31,7 @@ The vault's offline checks read the phone's own settings, so a compromised opera
 
 ## Device tiers
 
-Any Android 10 or newer with a camera works. The vault's **device report** measures, offline, where a phone stands:
+Any phone or tablet on Android 10 or newer works. The vault's **device report** measures, offline, where a phone stands:
 - **Key storage:** a secure element (StrongBox), the TEE, or software only.
 - **Boot:** whether the bootloader is locked and verified boot passed, from Android key attestation where the phone supports it.
 - **OS:** version, security patch level, and whether it's GrapheneOS.
@@ -72,6 +72,8 @@ The full rules are in [PROTOCOL.md §6](PROTOCOL.md). In short:
 - **Closing an account and withdrawing from a nonce account only pay the vault.**
 - **The network fee is shown as a maximum,** with a warning above 0.01 SOL.
 - **Saved addresses:** a destination a few characters off a saved one, or with the same first and last four characters, gets a warning, and declining becomes the default button.
+
+**Reading has no time limit.** A quick transaction expires after about half a minute, so the vault lets you read one code and sign a fresh one ([PROTOCOL.md §6.2](PROTOCOL.md)). The fresh code passes every rule above by itself, and the vault compares it with what you read. A send must be identical except for its blockhash. A swap must have the same terms, and a lower minimum, a higher network fee or another of the vault's own accounts being opened is shown before you can sign. Anything else is reviewed from the start. While you read or scan, the vault keeps its screen on for up to 10 minutes, with the key unlocked in memory: leaving the app or turning the screen off still locks it at once.
 
 A signature covers exactly the transaction that was checked. The vault's pairing statement is a Solana off-chain message whose prefix can never be a transaction, so a pairing signature can never be replayed as one.
 

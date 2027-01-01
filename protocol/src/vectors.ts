@@ -9,6 +9,7 @@ import { encodeFrames, frameText, payloadId, PROTOCOL_VERSION, MAX_CHUNK } from 
 import { envelopeVectors } from "./envelope.ts";
 import { keyVectors } from "./keys.ts";
 import { claimVectors } from "./claimVectors.ts";
+import { rereadVectors } from "./rereadVectors.ts";
 import { swapVectors } from "./swapVectors.ts";
 import { createPairResponse, offchainMessageV0, pairingStatement } from "./pairing.ts";
 import {
@@ -701,6 +702,7 @@ export function buildVectors() {
     "transactions.json": transactionVectors(),
     "swaps.json": swapVectors(),
     "claims.json": claimVectors(),
+    "reread.json": rereadVectors(),
     "invalid.json": invalidVectors(),
     "keys.json": keyVectors(),
     "envelopes.json": envelopeVectors(),

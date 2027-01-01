@@ -30,6 +30,7 @@ import app.isol8.vault.core.Pairing
 import app.isol8.vault.core.PassphraseAttempts
 import app.isol8.vault.core.Payload
 import app.isol8.vault.core.ProtocolException
+import app.isol8.vault.core.Reread
 import app.isol8.vault.core.TxSigning
 import app.isol8.vault.core.VaultSettings
 import app.isol8.vault.core.Warning
@@ -911,10 +912,11 @@ class MainActivity : Activity() {
      * A scan screen. Collects the frames of one payload (any order, PROTOCOL.md §3.3), resetting after
      * 30 seconds without a new part, and calls [onPayload] with the reassembled bytes.
      */
-    private fun showScan(title: String, instructions: String, onPayload: (ByteArray) -> Unit) {
+    private fun showScan(title: String, instructions: String, awake: Boolean = false, onPayload: (ByteArray) -> Unit) {
         val reassembler = Frames.Reassembler()
         var lastPart = 0L
         val status = ui.body("Looking for a QR code…")
+        if (awake) stayAwake(status)
         val debugLine = if (isDebuggable()) ui.note("Debug: waiting for camera frames") else null
         val cam = QrCamera(
             this,
@@ -1104,15 +1106,23 @@ class MainActivity : Activity() {
         )
     }
 
-    private fun showSignScan() {
+    /**
+     * What the user has read in full, while a fresh code for it is scanned (PROTOCOL.md §6.2).
+     * [lastScanned] is the code they came from: scanning that one again wouldn't give any more time.
+     */
+    private class Read(val request: Payload.SignTxRequest, val decision: Decision.Accept, val lastScanned: ByteArray)
+
+    private fun showSignScan(read: Read? = null) {
         if (!gate()) return
         if (secrets.signer == null) return showSignUnlock()
         withCamera {
             if (!gate()) return@withCamera
             if (secrets.signer == null) return@withCamera showSignUnlock()
             showScan(
-                "Vault unlocked: scan the request",
-                "On isol8.app, open the transaction to sign, then point this camera at its QR code. Cancel locks the vault.",
+                if (read == null) "Vault unlocked: scan the request" else "Scan a fresh code",
+                if (read == null) "On isol8.app, open the transaction to sign, then point this camera at its QR code. Cancel locks the vault."
+                else "On isol8.app, press Show a fresh code, then point this camera at it. The vault compares it with what you read. Cancel locks the vault.",
+                awake = true,
             ) { bytes ->
                 val payload = try {
                     Payload.decode(bytes)
@@ -1120,7 +1130,8 @@ class MainActivity : Activity() {
                     return@showScan showMessage("Not a valid request", e.message ?: "The QR code couldn't be read.")
                 }
                 when (payload) {
-                    is Payload.SignTxRequest -> checkSignRequest(payload)
+                    is Payload.SignTxRequest ->
+                        if (read != null && payload.message.contentEquals(read.lastScanned)) showStillOldCode(read) else checkSignRequest(payload, read)
                     is Payload.PairRequest -> showMessage("That's a pairing request", "To pair, go back and choose Pair with the isol8 dashboard.")
                     else -> showMessage("Not a signing request", "That QR code comes from a vault, not the dashboard.")
                 }
@@ -1128,16 +1139,28 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun checkSignRequest(request: Payload.SignTxRequest) {
+    private fun showStillOldCode(read: Read) {
+        show(
+            listOf(
+                ui.title("That's still the old code"),
+                ui.body("On isol8.app, press Show a fresh code. When the new one appears, scan it."),
+                ui.primaryButton("Scan again") { showSignScan(read) },
+                ui.button("Cancel") { showHome() },
+            ),
+        )
+    }
+
+    private fun checkSignRequest(request: Payload.SignTxRequest, read: Read?) {
         val signer = secrets.signer ?: return showSignUnlock()
         working("Checking the request…", {
             // A damaged settings file stops here rather than signing without the address book's checks.
-            Acceptance.evaluate(request, loadSettings().vaultState(listOf(signer.publicKey)))
+            val decision = Acceptance.evaluate(request, loadSettings().vaultState(listOf(signer.publicKey)))
+            decision to if (read != null && decision is Decision.Accept) Reread.compare(read.request, read.decision, request, decision) else null
         }) { result ->
             result.fold(
-                onSuccess = { decision ->
+                onSuccess = { (decision, reread) ->
                     when (decision) {
-                        is Decision.Accept -> showSignReview(request, decision)
+                        is Decision.Accept -> showSignReview(request, decision, read, reread)
                         is Decision.Decline -> showDeclined(request, decision.reason, decision.why)
                     }
                 },
@@ -1148,15 +1171,25 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun showSignReview(request: Payload.SignTxRequest, decision: Decision.Accept) {
+    /**
+     * The review. With [reread] it's a fresh code for what the user already read: when it's the same, or only a swap's
+     * figures got worse, signing comes first and the full review stays below. Anything else is read from the start.
+     */
+    private fun showSignReview(request: Payload.SignTxRequest, decision: Decision.Accept, read: Read? = null, reread: Reread? = null) {
         val signer = secrets.signer ?: return showHome()
-        val views = mutableListOf<View?>(ui.title("Review the transaction"))
+        val alreadyRead = reread is Reread.Same || reread is Reread.Changed
+        val title = ui.title(if (alreadyRead) "Ready to sign" else "Review the transaction")
+        stayAwake(title)
+        // Warnings, the details and the buttons, in the order the end of this function decides.
+        val warnings = mutableListOf<View?>()
+        val views = mutableListOf<View?>()
+        val controls = mutableListOf<View?>()
         // A lookalike or a near-miss destination: declining becomes the default (below).
         val lookalike = decision.warnings.any { it is Warning.LookalikeAddress || it is Warning.NearMissAddress }
         val swap = decision.actions.filterIsInstance<Action.Swap>().firstOrNull()
         fun outName(s: Action.Swap) = if (s.outMint == Acceptance.WSOL_MINT) "SOL" else s.outSymbol ?: "tokens"
         for (w in decision.warnings) {
-            views += when (w) {
+            warnings += when (w) {
                 is Warning.HighFee -> ui.error("High fee. This transaction can cost up to ${Amounts.sol(w.maxFeeLamports)} in fees. Your limit for a warning is ${Amounts.sol(w.thresholdLamports)}.")
                 is Warning.LookalikeAddress -> ui.error(
                     "Lookalike address. ${w.address.chunked(4).joinToString(" ")} looks like your saved \"${w.label}\" " +
@@ -1199,6 +1232,9 @@ class MainActivity : Activity() {
             decision.nonceAccount?.let { ui.note("Nonce account ${it.chunked(4).joinToString(" ")}") },
         )
         views += ui.note("Check every address against where you meant to send. The dashboard can't change what you approve here.")
+        // Always compared with what was read in full, so a price can't be walked down one small step at a time.
+        val baseline = if (alreadyRead && read != null) Read(read.request, read.decision, request.message) else Read(request, decision, request.message)
+        val rescan = { if (gate()) showSignScan(baseline) }
         val sign = {
             if (gate()) {
                 val key = secrets.signer
@@ -1227,20 +1263,82 @@ class MainActivity : Activity() {
         if (accept != null) {
             hold.isEnabled = false
             accept.setOnCheckedChangeListener { _, checked -> hold.isEnabled = checked }
-            views += accept
+            controls += accept
         }
         if (lookalike) {
             // With a lookalike or near-miss address, declining is the safe default: the big button.
-            views += ui.primaryButton("Decline (recommended)") { decline() }.apply {
+            controls += ui.primaryButton("Decline (recommended)") { decline() }.apply {
                 background = android.graphics.drawable.GradientDrawable().apply { setColor(Palette.TEXT); cornerRadius = ui.dp(20).toFloat() }
                 setTextColor(Palette.BG)
             }
-            views += hold
-        } else {
-            views += hold
-            views += ui.button("Decline") { decline() }
         }
-        show(views)
+        controls += hold
+        if (!decision.durableNonce) {
+            // A quick transaction expires about half a minute after the dashboard made it. Reading has no time limit: a
+            // fresh code does the rest. Once this one is too old to be worth signing, its button gives way to that.
+            val time = ui.note(
+                if (alreadyRead) "This code works for about half a minute. If that passes, scan another."
+                else "Take your time reading. This code only works for about half a minute, so if that passes, scan a fresh one to sign: you won't have to read it all again.",
+            )
+            val fresh = ui.button("Scan a fresh code") { rescan() }
+            val freshNow = ui.primaryButton("I've read it: scan a fresh code") { rescan() }.apply { visibility = View.GONE }
+            controls += freshNow
+            controls += time
+            controls += fresh
+            val tooOld = object : Runnable {
+                override fun run() {
+                    // Never under a finger that's holding to sign: wait until it lets go.
+                    if (hold.isPressed) { hold.postDelayed(this, 250); return }
+                    hold.visibility = View.GONE
+                    accept?.visibility = View.GONE
+                    fresh.visibility = View.GONE
+                    freshNow.visibility = View.VISIBLE
+                    time.text = "This code is too old to sign now. Nothing was signed or spent. Keep reading for as long as you like, then scan a fresh one."
+                }
+            }
+            hold.postDelayed(tooOld, CODE_TOO_OLD_MS)
+        }
+        if (!lookalike) controls += ui.button("Decline") { decline() }
+        show(
+            if (alreadyRead) listOf(title) + rereadViews(reread!!, swap) + warnings + controls + ui.heading("The transaction in full") + views
+            else listOf(title, if (reread is Reread.Different) ui.error("This isn't the transaction you read. Read all of it before you sign, or decline it.") else null) +
+                warnings + views + controls,
+        )
+    }
+
+    /** What a fresh code changed, if anything, since the user read it. */
+    private fun rereadViews(reread: Reread, swap: Action.Swap?): List<View?> {
+        fun out(s: Action.Swap, amount: String) = "${Amounts.format(amount, s.outDecimals)} ${if (s.outMint == Acceptance.WSOL_MINT) "SOL" else s.outSymbol ?: "tokens"}"
+        if (reread !is Reread.Changed) return listOf(
+            ui.good("✓ The same transaction you read"),
+            swap?.let { ui.card(ui.amount("You receive at least", out(it, it.minOutAmount)), ui.note("No lower than what you read.")) },
+        )
+        return listOf(
+            ui.warning("The same swap, with a change. Check it before you sign."),
+            reread.minOutAmount?.let { (was, now) ->
+                ui.card(
+                    ui.amount("You receive at least", out(swap!!, now)),
+                    ui.note("You read: ${out(swap, was)}. That's ${Amounts.percentLess(was, now)}% less."),
+                )
+            },
+            reread.maxFeeLamports?.let { (was, now) ->
+                ui.card(ui.row("Network fee", "at most ${Amounts.sol(now)}"), ui.note("You read: at most ${Amounts.sol(was)}."))
+            },
+        ) + reread.openedAccounts.map { a ->
+            ui.card(
+                ui.body("Also opens this vault's own ${a.mintSymbol ?: "token"} account, because the route changed. Its rent, a small amount of SOL, stays in your account."),
+                ui.note("Mint ${a.mint}"),
+            )
+        }
+    }
+
+    /**
+     * Keeps the screen on while [view] is showing, for at most [AWAKE_MS]: the screen turning off locks the vault, which
+     * would cut short anyone reading without touching the screen. After that the phone's own timeout applies again.
+     */
+    private fun stayAwake(view: View) {
+        view.keepScreenOn = true
+        view.postDelayed({ view.keepScreenOn = false }, AWAKE_MS)
     }
 
     private fun actionViews(n: Int, a: Action): List<View?> = when (a) {
@@ -1508,6 +1606,10 @@ class MainActivity : Activity() {
     private companion object {
         const val CAMERA_REQUEST = 1
         const val SCAN_RESET_MS = 30_000L
+        /** A quick transaction lasts about 32 s from when the dashboard made it: this long after scanning, signing can't win. */
+        const val CODE_TOO_OLD_MS = 25_000L
+        /** How long reading or scanning keeps the screen on. */
+        const val AWAKE_MS = 10 * 60_000L
         const val OFFICIAL_ORIGIN = "isol8.app"
         /** At or above this slippage (15%), signing a swap needs a deliberate tick first. */
         const val EXTREME_SLIPPAGE_BPS = 1_500

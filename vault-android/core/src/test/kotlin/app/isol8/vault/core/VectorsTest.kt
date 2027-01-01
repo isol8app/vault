@@ -144,6 +144,48 @@ class VectorsTest {
         }
     }
 
+    /** Read first, sign second: both codes pass the rules by themselves, then the comparison decides. */
+    @Test
+    fun reread() {
+        val swaps = obj("swaps.json")
+        val swapState = VaultState(state.heldSigners, state.addressBook, state.highFeeThresholdLamports,
+            Base58.address(swaps.getString("fee_owner")), swaps.getInt("max_swap_fee_bps"))
+        val cases = obj("reread.json").getJSONArray("cases").objects()
+        assertTrue(cases.size >= 20)
+        fun request(hex: String) = Payload.SignTxRequest(ByteArray(16), vaultPub, unhex(hex))
+        for (c in cases) {
+            val name = c.getString("name")
+            val first = request(c.getString("first_message_hex"))
+            val second = request(c.getString("second_message_hex"))
+            val result = Reread.compare(first, assertIs<Decision.Accept>(Acceptance.evaluate(first, swapState), name),
+                second, assertIs<Decision.Accept>(Acceptance.evaluate(second, swapState), name))
+            val expected = c.getJSONObject("expected")
+            fun pair(key: String) = if (expected.has(key)) expected.getJSONArray(key).strings().let { it[0] to it[1] } else null
+            assertEquals(
+                when (expected.getString("result")) {
+                    "same" -> Reread.Same
+                    "different" -> Reread.Different
+                    else -> Reread.Changed(pair("min_out_amount"), pair("max_fee_lamports"), if (!expected.has("opened_accounts")) emptyList() else
+                        expected.getJSONArray("opened_accounts").objects().map {
+                            Action.CreateTokenAccount(it.getString("owner"), it.getString("mint"), it.getString("account"), it.getString("rent_payer"),
+                                if (it.has("mint_symbol")) it.getString("mint_symbol") else null)
+                        })
+                },
+                result, name,
+            )
+        }
+    }
+
+    /** The same message for another key isn't the same transaction. */
+    @Test
+    fun rereadNeedsTheSameSigner() {
+        val c = obj("reread.json").getJSONArray("cases").objects().first { it.getString("name") == "send_new_blockhash" }
+        val first = Payload.SignTxRequest(ByteArray(16), vaultPub, unhex(c.getString("first_message_hex")))
+        val decision = assertIs<Decision.Accept>(Acceptance.evaluate(first, state))
+        val other = Payload.SignTxRequest(ByteArray(16), Base58.address(common.getString("other_address")), first.message)
+        assertEquals(Reread.Different, Reread.compare(first, decision, other, decision))
+    }
+
     @Test
     fun invalidInputs() {
         for (c in arr("invalid.json").objects()) {

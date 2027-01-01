@@ -25,4 +25,13 @@ class AmountsTest {
         assertFailsWith<IllegalArgumentException> { Amounts.format("-1", 0) }
         assertFailsWith<NumberFormatException> { Amounts.format("1e9", 0) }
     }
+
+    @Test
+    fun percentLessRoundsUp() {
+        assertEquals("3", Amounts.percentLess("100", "97"))
+        assertEquals("0.01", Amounts.percentLess("18446744073709551615", "18446744073709551614"))
+        assertEquals("33.34", Amounts.percentLess("3", "2"))
+        assertEquals("100", Amounts.percentLess("5", "0"))
+        assertFailsWith<IllegalArgumentException> { Amounts.percentLess("5", "5") }
+    }
 }

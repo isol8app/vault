@@ -19,4 +19,12 @@ object Amounts {
     }
 
     fun sol(lamports: String): String = format(lamports, SOL_DECIMALS) + " SOL"
+
+    /** How much less [now] is than [was], in percent with up to 2 decimals. Rounded up: a real drop never reads as 0. */
+    fun percentLess(was: String, now: String): String {
+        val before = BigInteger(was)
+        val drop = before - BigInteger(now)
+        require(before.signum() > 0 && drop.signum() > 0) { "not a drop" }
+        return format(((drop * BigInteger.valueOf(10_000) + before - BigInteger.ONE) / before).toString(), 2)
+    }
 }

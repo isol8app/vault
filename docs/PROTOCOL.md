@@ -276,6 +276,26 @@ The evaluator's output, which is also the `expected` field of each transaction v
 
 Amounts are decimal strings, because they can exceed what a JSON number holds exactly. `mint_symbol` comes only from the vault's built-in list: wSOL, USDC, USDT, JUP. `why` is for people; implementations needn't match its wording.
 
+### 6.2 Read first, sign second
+
+A recent-blockhash transaction expires after about half a minute, which is too short to read one carefully. So the vault can take a **fresh code** for a transaction the user has already read: an ordinary `SIGN_TX_REQUEST` with its own request id. Nothing is signed for the first code, and the payloads don't change.
+
+The fresh request goes through every rule in §6 by itself. It can never make the vault sign something it would refuse alone. Then the vault compares it with what was read ([`protocol/src/reread.ts`](../protocol/src/reread.ts), `Reread.kt`; cases in `reread.json`). Both must be for the same signer with a recent blockhash, or the result is `different`.
+
+| Result | When | What the vault does |
+|---|---|---|
+| `same` | The messages are identical byte for byte except the blockhash. Or both hold a swap and the terms match (below), with at least the minimum that was read and no higher maximum network fee | Says so, and offers hold to sign at the top. The full review stays below |
+| `changed` | A swap whose terms match, but the minimum is lower, the maximum network fee is higher, or it opens one of the vault's own token accounts that the first didn't | Shows each old and new figure and each new account first, then the same |
+| `different` | Anything else | Says it isn't the transaction that was read, and shows the normal review from the start |
+
+**A swap's terms match** when both decisions have the same actions in the same order (tokens, amount paid, isol8 fee and its token, wraps; the vault's own token accounts being opened are compared apart, since they depend on the route), the slippage is no higher than what was read, and there's no kind of warning that the first didn't have. The quote may move: it's the minimum that protects the user. The route may change too, as it can between any two quotes, because Jupiter enforces the minimum on chain.
+
+- **Only swaps get `changed`.** A send, claim or anything else has no price, so one different byte makes it `different`.
+- **The comparison is always with what was read in full.** After `same` or `changed`, another fresh code is still compared with the original, so a price can't be walked down in small steps. Only after `different`, which is read from the start, does the new one become the original.
+- **Durable-nonce transactions don't need this:** they have no time limit.
+
+The dashboard builds the fresh code: the same message with a new blockhash, or for a swap a new quote whose slippage is lowered so that the minimum stays what it was (docs/SWAPS.md).
+
 ## 7. Hot-side checks on responses
 
 The hot side treats everything from the vault as untrusted input too:

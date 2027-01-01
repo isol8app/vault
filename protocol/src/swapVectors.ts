@@ -23,10 +23,10 @@ import {
 const label = (s: string) => sha256(utf8(`isol8 test vector: ${s}`));
 const b58 = base58Encode;
 const VAULT_SEED = label("vault seed");
-const VAULT = publicKeyFromSeed(VAULT_SEED);
+export const VAULT = publicKeyFromSeed(VAULT_SEED);
 /** The fee owner in these vectors: the public "other" test key (common.json other_address). */
-const FEE_OWNER = publicKeyFromSeed(label("other seed"));
-const RECIPIENT = publicKeyFromSeed(label("recipient seed"));
+export const FEE_OWNER = publicKeyFromSeed(label("other seed"));
+export const RECIPIENT = publicKeyFromSeed(label("recipient seed"));
 const NONCE_ACCOUNT = createWithSeed(VAULT, "isol8-nonce-0", SYSTEM_PROGRAM);
 const NONCE_VALUE = label("nonce value");
 /** The compute budget the dashboard adds to every swap. */
@@ -37,10 +37,10 @@ const CHAIN_DECIMALS: Record<string, number> = {
   EyscKnGPbxVjGx4AgJqpYqtWmtnw2PpzRpvqShBQpump: 6, // POMPOMPURIN (Pump.fun, Token-2022)
 };
 /** The v1 header config the dashboard sets (SIMD-0385): no ComputeBudget instructions in a v1 transaction. */
-const V1_CONFIG = { priorityFeeLamports: 5_000n, computeUnitLimit: 600_000, loadedAccountsDataSizeLimit: 64 * 1024 * 1024 };
+export const V1_CONFIG = { priorityFeeLamports: 5_000n, computeUnitLimit: 600_000, loadedAccountsDataSizeLimit: 64 * 1024 * 1024 };
 
-type JupIx = { programId: string; accounts: { pubkey: string; isSigner: boolean; isWritable: boolean }[]; data: string };
-type Fixture = {
+export type JupIx = { programId: string; accounts: { pubkey: string; isSigner: boolean; isWritable: boolean }[]; data: string };
+export type Fixture = {
   query: Record<string, string>;
   transaction?: "legacy" | "v1";
   fee: { bps: number; owner: string; mint: string; account: string } | null;
@@ -60,7 +60,7 @@ type Fixture = {
 };
 
 const fixtureDir = new URL("../fixtures/jupiter/", import.meta.url);
-const loadFixture = (name: string): Fixture => JSON.parse(readFileSync(new URL(`${name}.json`, fixtureDir), "utf8"));
+export const loadFixture = (name: string): Fixture => JSON.parse(readFileSync(new URL(`${name}.json`, fixtureDir), "utf8"));
 
 const toInstruction = (j: JupIx): Instruction => ({
   programId: address(j.programId),
@@ -94,7 +94,7 @@ type Tweaks = {
   forceComputeBudgetInstructions?: boolean;
 };
 
-function instructionsOf(f: Fixture, t: Tweaks = {}): Instruction[] {
+export function instructionsOf(f: Fixture, t: Tweaks = {}): Instruction[] {
   const r = f.response;
   const swap = t.swap ? t.swap(structuredClone(r.swapInstruction)) : r.swapInstruction;
   const cleanup = r.cleanupInstruction && (t.cleanup ? t.cleanup(structuredClone(r.cleanupInstruction)) : r.cleanupInstruction);
