@@ -35,8 +35,11 @@ object SolanaKeys {
     /** Signer for account [account] at m/44'/501'/account'/0'. */
     fun signer(words: List<String>, passphrase: String = "", account: Int = 0): BcEd25519Signer {
         val seed = Bip39.mnemonicToSeed(words, passphrase)
-        val node = Slip10Ed25519.derive(seed, Slip10Ed25519.solanaPath(account))
-        seed.fill(0)
+        val node = try {
+            Slip10Ed25519.derive(seed, Slip10Ed25519.solanaPath(account))
+        } finally {
+            seed.fill(0)
+        }
         try {
             return BcEd25519Signer(node.privateKey)
         } finally {

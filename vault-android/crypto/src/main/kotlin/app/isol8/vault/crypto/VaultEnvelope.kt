@@ -95,6 +95,7 @@ object VaultEnvelope {
         } finally {
             key.fill(0)
             record.fill(0)
+            bip39Pass.fill(0)
         }
     }
 
@@ -127,7 +128,8 @@ object VaultEnvelope {
             val rr = Reader(record)
             if (rr.u8() != RECORD_VERSION || rr.u8() != KIND_BIP39_ENTROPY) throw VaultEnvelopeException(VaultEnvelopeException.Reason.UNSUPPORTED_VERSION)
             val entropy = rr.take(rr.u8())
-            val bip39Pass = strictUtf8(rr.take(rr.u16()))
+            val bip39PassBytes = rr.take(rr.u16())
+            val bip39Pass = try { strictUtf8(bip39PassBytes) } finally { bip39PassBytes.fill(0) }
             rr.end()
             return VaultSecret(entropy, bip39Pass)
         } catch (e: ProtocolException) {
@@ -150,8 +152,11 @@ object VaultEnvelope {
             .withSalt(salt)
             .build()
         val out = ByteArray(32)
-        Argon2BytesGenerator().apply { init(p) }.generateBytes(password, out)
-        password.fill(0)
+        try {
+            Argon2BytesGenerator().apply { init(p) }.generateBytes(password, out)
+        } finally {
+            password.fill(0)
+        }
         return out
     }
 

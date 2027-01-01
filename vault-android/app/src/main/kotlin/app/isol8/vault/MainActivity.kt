@@ -62,6 +62,8 @@ class MainActivity : Activity() {
     private var busy = false
     /** Between onStart and onStop: work that finishes while the app is in the background must not leave it unlocked. */
     private var started = false
+    /** The app was left while work was running. Coming back before it finishes must not undo the lock. */
+    private var leftWhileBusy = false
     /** Debug builds only: lets development continue on a networked test device. Off at every launch. */
     private var devOverride = false
 
@@ -148,7 +150,7 @@ class MainActivity : Activity() {
         started = false
         // Leaving the app or turning off the screen wipes secrets and locks the vault. Work still running (an unlock,
         // say) ends at Home instead: see [working].
-        if (!busy) showHome()
+        if (busy) leftWhileBusy = true else showHome()
     }
 
     override fun onDestroy() {
@@ -182,13 +184,14 @@ class MainActivity : Activity() {
 
     private fun <T> working(message: String, task: () -> T, onDone: (Result<T>) -> Unit) {
         busy = true
+        leftWhileBusy = false
         show(listOf(ui.title(message), ProgressBar(this)))
         Thread {
             val result = runCatching(task)
             runOnUiThread {
                 busy = false
-                // Finished while the app was in the background: drop the result (an unlocked key, say) and lock.
-                if (!isDestroyed) if (started) onDone(result) else showHome()
+                // The app was left meanwhile, even if it's open again: drop the result (an unlocked key, say) and lock.
+                if (!isDestroyed) if (started && !leftWhileBusy) onDone(result) else showHome()
             }
         }.start()
     }
@@ -267,9 +270,19 @@ class MainActivity : Activity() {
         "unknown"
     }
 
+    /** Where a new vault's key would live. Measured once: the hardware doesn't change, and making a key takes time. */
+    private val newKeyStorage by lazy {
+        try { store.newKeySecurityLevel() } catch (e: Exception) { "unknown" }
+    }
+
+    private fun deviceReport(): DeviceReport.Report {
+        val storage = keyStorage()
+        return DeviceReport.run(this, storage, keyLevel = if (storage == "no key") newKeyStorage else storage)
+    }
+
     /** A one-line summary on Home that opens the full report. */
     private fun deviceRow(): View {
-        val r = DeviceReport.run(this, keyStorage())
+        val r = deviceReport()
         val good = r.tier == DeviceReport.Tier.BEST || r.tier == DeviceReport.Tier.GOOD
         return ui.button("Device: ${r.tier.label} tier  ›") { showDeviceReport() }.apply {
             setTextColor(if (good) Palette.GOOD_TEXT else if (r.tier == DeviceReport.Tier.UNKNOWN) Palette.TEXT else Palette.BAD_TEXT)
@@ -284,7 +297,7 @@ class MainActivity : Activity() {
     }
 
     private fun showDeviceReport() {
-        val r = DeviceReport.run(this, keyStorage())
+        val r = deviceReport()
         val views = mutableListOf<View?>(ui.title("Device report"))
         val (summary, kind) = when (r.tier) {
             DeviceReport.Tier.BEST -> "Best tier. A Pixel running GrapheneOS, with the vault's key in the secure element: close to a hardware wallet, with a bigger screen." to 0
@@ -292,7 +305,7 @@ class MainActivity : Activity() {
                 (if (r.keyStorage == "StrongBox" && !r.grapheneOs) " For Best, GrapheneOS on a Pixel adds hardening throughout the OS." else " For Best, use a Pixel with GrapheneOS, whose key lives in a secure element.") to 0
             DeviceReport.Tier.BUDGET -> "Budget tier. The bootloader is unlocked or verified boot is off, so someone with this phone in hand could replace the system under the app. Fine for small amounts; see isol8.app for the recommended setups." to 2
             DeviceReport.Tier.MINIMUM -> "Minimum tier. The vault's key is held in software, not in secure hardware. Use a phone with a hardware-backed keystore for anything more than small amounts." to 2
-            DeviceReport.Tier.UNKNOWN -> "This phone doesn't support key attestation and doesn't report its boot state, so the vault can't measure it." to 1
+            DeviceReport.Tier.UNKNOWN -> "The vault couldn't measure this phone: see what's missing below." to 1
         }
         views += when (kind) {
             0 -> ui.good(summary)
@@ -303,10 +316,16 @@ class MainActivity : Activity() {
             "StrongBox" -> "Secure element (StrongBox): the vault key can't be copied off the chip."
             "TEE" -> "Trusted execution environment: hardware-backed, but not a separate secure chip." + if (r.strongBoxAvailable) " This phone has StrongBox, but the key was made without it." else ""
             "software" -> "Software only: no hardware protection for the vault key."
-            "no key" -> if (r.strongBoxAvailable) "No vault yet. This phone has a secure element, which the vault will use." else "No vault yet. This phone has no secure element; the vault will use the trusted execution environment."
+            "secure hardware" -> "Secure hardware: the vault key is hardware-backed."
+            "no key" -> "No vault yet. " + when (r.keyLevel) {
+                "StrongBox" -> "This phone has a secure element, which the vault will use."
+                "TEE", "secure hardware" -> "The vault will use this phone's secure hardware."
+                "software" -> "This phone would hold the vault key in software only, with no hardware protection."
+                else -> "Couldn't check where this phone would keep the vault key."
+            }
             else -> "Couldn't read where the key lives."
         }
-        val keyOk = when (r.keyStorage) { "StrongBox" -> true; "software" -> false; "TEE" -> true; "no key" -> null; else -> null }
+        val keyOk = when (r.keyLevel) { "software" -> false; "StrongBox", "TEE", "secure hardware" -> if (r.keyStorage == "no key") null else true; else -> null }
         val bootText = when {
             r.bootloaderLocked == null -> "Couldn't be measured on this phone."
             !r.bootloaderLocked -> "Unlocked: the system can be replaced. A vault phone should have a locked bootloader."
@@ -463,11 +482,11 @@ class MainActivity : Activity() {
                 })
             })
         } else if (prefix.isNotEmpty()) {
-            views += ui.note("${candidates.size} words start with \"$prefix\". Keep going.")
+            views += ui.sensitive(ui.note("${candidates.size} words start with \"$prefix\". Keep going."))
         }
         val letters = ('a'..'z').map { c ->
             val next = prefix + c
-            ui.key(c.toString(), enabled = Bip39.WORDS.any { it.startsWith(next) }) { showWordEntry(index, next) }
+            ui.sensitive(ui.key(c.toString(), enabled = Bip39.WORDS.any { it.startsWith(next) }) { showWordEntry(index, next) })
         }
         views += ui.grid(7, letters)
         views += ui.grid(
@@ -494,9 +513,15 @@ class MainActivity : Activity() {
                     try {
                         val entropy = Bip39.mnemonicToEntropy(list)
                         secrets.entropy = entropy
-                        secrets.words = list.toList()
-                        if (secrets.checking) showCheckUnlock()
-                        else showRestorePreview(Base58.encode(SolanaKeys.signer(list).publicKey))
+                        if (secrets.checking) {
+                            // Comparing needs only the entropy: don't keep the words through the passphrase, or a wait.
+                            secrets.restore?.fill("")
+                            secrets.restore = null
+                            showCheckUnlock()
+                        } else {
+                            secrets.words = list.toList()
+                            showRestorePreview(Base58.encode(SolanaKeys.signer(list).publicKey))
+                        }
                     } catch (e: InvalidMnemonicException) {
                         showReview(
                             if (secrets.checking) "These words aren't a valid recovery phrase: one is wrong, missing or out of order. Check them against your paper."
@@ -561,7 +586,12 @@ class MainActivity : Activity() {
         val entropy = secrets.entropy ?: return showHome()
         val words = secrets.words ?: return showHome()
         working("Encrypting your vault. This takes a few seconds.", {
-            store.save(VaultEnvelope.seal(VaultSecret(entropy.copyOf()), passphrase))
+            val secret = VaultSecret(entropy.copyOf())
+            try {
+                store.save(VaultEnvelope.seal(secret, passphrase))
+            } finally {
+                secret.wipe()
+            }
             Base58.encode(SolanaKeys.signer(words).publicKey)
         }) { result ->
             secrets.wipe()
@@ -1026,7 +1056,7 @@ class MainActivity : Activity() {
 
     /**
      * Unlocking comes first, before the request exists: deriving the key takes seconds and typing a long passphrase
-     * takes longer, and a recent-blockhash request (nonce activation) is only valid for about a minute from when the
+     * takes longer, and a recent-blockhash request (nonce activation) is only valid for about half a minute from when the
      * dashboard builds it. The key then waits in [secrets] while the camera runs; Cancel, leaving the app or the
      * screen turning off wipes it, and so does signing or declining.
      */
@@ -1165,7 +1195,7 @@ class MainActivity : Activity() {
             ui.address(Base58.encode(signer.publicKey)).apply { setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16f); setTextColor(Palette.TEXT_2) },
             ui.divider(),
             ui.row("Network fee", "at most ${Amounts.sol(decision.maxFeeLamports)}"),
-            ui.row("Valid until", if (decision.durableNonce) "sent or cancelled" else "about a minute"),
+            if (decision.durableNonce) ui.row("Valid until", "sent or cancelled") else ui.row("Valid for", "about half a minute"),
             decision.nonceAccount?.let { ui.note("Nonce account ${it.chunked(4).joinToString(" ")}") },
         )
         views += ui.note("Check every address against where you meant to send. The dashboard can't change what you approve here.")

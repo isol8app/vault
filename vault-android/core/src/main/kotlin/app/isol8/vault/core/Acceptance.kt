@@ -287,6 +287,8 @@ object Acceptance {
 
         // One send per transaction, so a second can't hide below the one the user asked for.
         rule(actions.count { it is Action.SolTransfer || it is Action.TokenTransfer } <= 1, "at most one send per transaction")
+        // Nor can a send ride along with a swap: whichever one the user asked for, the other could go unnoticed.
+        rule(swap == null || actions.none { it is Action.SolTransfer || it is Action.TokenTransfer }, "a swap can't share a transaction with a send")
         // A token account for someone else costs rent that never comes back: only for this transaction's send.
         for (c in createdAtas) {
             rule(

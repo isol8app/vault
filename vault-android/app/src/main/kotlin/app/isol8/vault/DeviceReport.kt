@@ -26,6 +26,8 @@ object DeviceReport {
     data class Report(
         /** Where the vault's own key lives: "StrongBox", "TEE", "software", "no key" (no vault yet) or "unknown". */
         val keyStorage: String,
+        /** What the tier is based on: [keyStorage], or with no vault yet, where a new vault's key would live. */
+        val keyLevel: String,
         val strongBoxAvailable: Boolean,
         /** null: couldn't be measured (no attestation on this device). */
         val bootloaderLocked: Boolean?,
@@ -43,8 +45,9 @@ object DeviceReport {
 
     private const val ATTESTATION_OID = "1.3.6.1.4.1.11129.2.1.17"
     private const val ALIAS = "isol8-device-report"
+    private val HARDWARE = setOf("StrongBox", "TEE", "secure hardware")
 
-    fun run(context: Context, keyStorage: String): Report {
+    fun run(context: Context, keyStorage: String, keyLevel: String): Report {
         val strongBox = context.packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE)
         val attested = try { rootOfTrust() } catch (e: Exception) { null }
         // Without attestation (common on Samsungs once the bootloader was unlocked), fall back to what the OS reports.
@@ -60,11 +63,12 @@ object DeviceReport {
         val tier = when {
             locked == null -> Tier.UNKNOWN
             !locked || boot == Boot.UNVERIFIED || boot == Boot.FAILED -> Tier.BUDGET
-            keyStorage == "software" -> Tier.MINIMUM
-            keyStorage == "StrongBox" && graphene && boot == Boot.SELF_SIGNED -> Tier.BEST
+            keyLevel == "software" -> Tier.MINIMUM
+            keyLevel !in HARDWARE -> Tier.UNKNOWN // never call keys hardware-backed without having checked
+            keyLevel == "StrongBox" && graphene && boot == Boot.SELF_SIGNED -> Tier.BEST
             else -> Tier.GOOD
         }
-        return Report(keyStorage, strongBox, locked, boot, Build.VERSION.SECURITY_PATCH, os, graphene, tier,
+        return Report(keyStorage, keyLevel, strongBox, locked, boot, Build.VERSION.SECURITY_PATCH, os, graphene, tier,
             bootFromAttestation = attested != null, debugBuild = Build.TYPE != "user")
     }
 

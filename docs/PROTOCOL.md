@@ -2,7 +2,7 @@
 
 **Status: draft v0.1.** A TypeScript reference implementation and test vectors exist in [`protocol/`](../protocol/) (§11). Decisions marked *open* need settling before the vault is built.
 
-This is how the hot side (the isol8.app dashboard) and the cold side (the Android vault app, later the Qubes signer) talk. They are separate implementations in different languages (TypeScript and Kotlin), so this document and its test vectors are the contract between them. See [SECURITY.md](SECURITY.md) for the security model.
+This is how the hot side (the isol8.app dashboard) and the cold side (the Android vault app) talk. They are separate implementations in different languages (TypeScript and Kotlin), so this document and its test vectors are the contract between them. See [SECURITY.md](SECURITY.md) for the security model.
 
 ---
 
@@ -25,7 +25,7 @@ This is how the hot side (the isol8.app dashboard) and the cold side (the Androi
 | `0x03` | `SIGN_TX_REQUEST` | hot → vault | A transaction message to review and sign |
 | `0x04` | `SIGN_TX_RESPONSE` | vault → hot | The signature only |
 | `0x05` | `SIGN_TX_DECLINED` | vault → hot | The user declined, or the vault refused, with a reason |
-| `0x06`–`0x07` | reserved | | Off-chain message signing (sign-in with the vault for Pro) |
+| `0x06`–`0x07` | reserved | | Off-chain message signing (not planned) |
 | `0x08`–`0x0F` | reserved | | Future use |
 
 ### Flows
@@ -215,12 +215,13 @@ Consequences worth knowing:
 - **Every token destination must be named.** A `TransferChecked` destination is a token account, and its owner isn't in the transaction. So an earlier ATA `Create`/`CreateIdempotent` must name its owner and mint, and the vault checks the address derives from them. It then shows the **owner** as the recipient. `CreateIdempotent` costs nothing when the account already exists.
 - **Token-2022 tokens with transfer hooks can't be sent in version 1.** Their `TransferChecked` needs extra accounts, which the 4-account rule refuses. So do multisig token authorities.
 - **At most one send per transaction.** One SOL `Transfer` or token `TransferChecked`, so a second send can't hide below the one the user asked for. (Wrapping SOL for a swap isn't a send.)
+- **No send beside a swap.** A transaction with a swap can't also have a SOL or token send, for the same reason: whichever one the user asked for, the other could go unnoticed.
 - **A token account for someone else only for this transaction's send.** Its rent doesn't come back, so an ATA instruction naming an owner other than the vault must create this transaction's send destination.
-- **Activation without extra signers.** Seed-derived nonce accounts mean the vault is the only signer and every nonce address can be re-derived from the vault's key. `<n>` starts at 0; v2's per-order nonce accounts use the next numbers.
+- **Activation without extra signers.** Seed-derived nonce accounts mean the vault is the only signer and every nonce address can be re-derived from the vault's key. `<n>` starts at 0; the dashboard uses only that one.
 
 **4. Freshness.**
 - First instruction is `AdvanceNonceAccount`: a durable-nonce transaction. Show "valid until broadcast."
-- Otherwise: a recent-blockhash transaction. Allowed, because activation needs one. Show "must be broadcast within about a minute."
+- Otherwise: a recent-blockhash transaction. Allowed, because activation needs one. Show "must be broadcast within about half a minute."
 
 **5. Maximum fee.** A compromised hot side could set an enormous priority fee and drain SOL as fees. The vault computes an upper bound:
 

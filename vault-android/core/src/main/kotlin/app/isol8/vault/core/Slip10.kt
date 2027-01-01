@@ -29,7 +29,11 @@ object Slip10Ed25519 {
     fun child(parent: Node, index: Long): Node {
         require(index in HARDENED..0xffffffffL) { "Ed25519 derivation supports hardened indexes only" }
         val data = concat(byteArrayOf(0), parent.privateKey, u32be(index))
-        return split(hmacSha512(parent.chainCode, data))
+        try {
+            return split(hmacSha512(parent.chainCode, data))
+        } finally {
+            data.fill(0)
+        }
     }
 
     /** Derive along a path like "m/44'/501'/0'/0'". Every component must be hardened. */

@@ -41,6 +41,7 @@ class VaultStore(
     companion object {
         const val KEY_ALIAS = "isol8.vault.wrap.v1"
         const val FILE_NAME = "vault.bin"
+        private const val PROBE_ALIAS = "isol8.vault.probe"
         private val MAGIC = "I8KS".toByteArray(Charsets.US_ASCII)
         private const val VERSION = 1
     }
@@ -99,9 +100,20 @@ class VaultStore(
         file.delete()
     }
 
-    /** Where the Keystore key lives: "StrongBox", "TEE", "software" or "unknown". */
+    /** Where the Keystore key lives: "StrongBox", "TEE", "secure hardware" (Android 10 and 11), "software", "no key" or "unknown". */
     fun keySecurityLevel(): String {
         val key = keyStore().getKey(keyAlias, null) as? SecretKey ?: return "no key"
+        return securityLevel(key)
+    }
+
+    /** Where a new vault's key would live on this phone: makes a throwaway key the same way, reads its level, deletes it. */
+    fun newKeySecurityLevel(): String = try {
+        securityLevel(generateKey(PROBE_ALIAS, unlockedDeviceRequired = false)) // so it works before a screen lock is set
+    } finally {
+        keyStore().deleteEntry(PROBE_ALIAS)
+    }
+
+    private fun securityLevel(key: SecretKey): String {
         val info = SecretKeyFactory.getInstance(key.algorithm, "AndroidKeyStore").getKeySpec(key, KeyInfo::class.java) as KeyInfo
         return if (Build.VERSION.SDK_INT >= 31) {
             when (info.securityLevel) {
@@ -120,11 +132,15 @@ class VaultStore(
 
     private fun getOrCreateKey(): SecretKey {
         (keyStore().getKey(keyAlias, null) as? SecretKey)?.let { return it }
-        fun spec(strongBox: Boolean) = KeyGenParameterSpec.Builder(keyAlias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+        return generateKey(keyAlias, unlockedDeviceRequired = true)
+    }
+
+    private fun generateKey(alias: String, unlockedDeviceRequired: Boolean): SecretKey {
+        fun spec(strongBox: Boolean) = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setKeySize(256)
-            .setUnlockedDeviceRequired(true)
+            .setUnlockedDeviceRequired(unlockedDeviceRequired)
             .setIsStrongBoxBacked(strongBox)
             .build()
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")

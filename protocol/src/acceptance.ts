@@ -540,6 +540,8 @@ function evaluate(request: SignTxRequest, state: VaultState): Decision {
 
   // One send per transaction, so a second can't hide below the one the user asked for.
   rule(actions.filter((a) => a.kind === "sol_transfer" || a.kind === "token_transfer").length <= 1, "at most one send per transaction");
+  // Nor can a send ride along with a swap: whichever one the user asked for, the other could go unnoticed.
+  rule(!swap || !actions.some((a) => a.kind === "sol_transfer" || a.kind === "token_transfer"), "a swap can't share a transaction with a send");
   // A token account for someone else costs rent that never comes back: only for this transaction's send.
   for (const c of createdAtas) {
     rule(equal(c.owner, signer) || items.some((i) => i.t === "transfer_checked" && equal(i.dest, c.ata)), "a token account for someone else may only be opened for this transaction's send");

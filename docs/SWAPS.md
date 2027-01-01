@@ -68,7 +68,8 @@ A swap is accepted only if all of these hold, otherwise declined:
 3. **Wrapping SOL:** a System Transfer from the vault to the vault's own wSOL account, SyncNative on that account, and CloseAccount of that account with the vault as destination and authority are allowed, shown as "wrap" and "unwrap", never as a send.
 4. **Decimals:** each mint the vault can't name needs a decimals check in the same transaction (above). A 0-token `TransferChecked` from a vault token account to itself is read as that check and shown as nothing.
 5. **High slippage:** above 3% (300 basis points), a `HIGH_SLIPPAGE` warning.
-6. **Everything else** follows the general rules: durable nonce first, legacy or v1 message, no lookup tables, no unknown programs, compute budget limits and the high-fee warning.
+6. **No send:** a transaction with a swap can't also send SOL or tokens to anyone.
+7. **Everything else** follows the general rules: durable nonce first, legacy or v1 message, no lookup tables, no unknown programs, compute budget limits and the high-fee warning.
 
 **What the vault shows:** "Swap **0.01 SOL** for at least **0.710061 USDC**", the quoted amount, "isol8 fee 0.5%", that it's valid until sent, and that a worse price makes it fail. Token names follow the vault's existing rule: its built-in names for wSOL, USDC, USDT and JUP, the mint address for everything else.
 

@@ -66,7 +66,7 @@ The full rules are in [PROTOCOL.md §6](PROTOCOL.md). In short:
 - **The vault sees every account.** Address lookup tables are refused.
 - **Amounts are true.** Token decimals are checked by the token program on chain, or come from the vault's own list. Token names come only from that list; any other token is shown by its mint address.
 - **Recipients are proven.** A token send must name its recipient's owner, and the vault re-derives the account from it.
-- **At most one send per transaction,** so a second one can't hide below the one you asked for.
+- **At most one send per transaction,** so a second one can't hide below the one you asked for. A swap and a send can't share a transaction either.
 - **Swaps can only pay the vault.** Source and destination are the vault's own token accounts, re-derived, and the output can't be redirected. isol8's fee is capped at 0.5% and can only go to isol8's fee account (below).
 - **Streamflow claims can only pay the vault.** The only Streamflow instruction it signs is claiming everything unlocked, into the vault's own token account, with nothing else in the transaction but opening that account.
 - **Closing an account and withdrawing from a nonce account only pay the vault.**

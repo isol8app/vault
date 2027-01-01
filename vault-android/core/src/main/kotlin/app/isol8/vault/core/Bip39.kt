@@ -38,9 +38,10 @@ object Bip39 {
     fun entropyToMnemonic(entropy: ByteArray): List<String> {
         require(entropy.size in 16..32 && entropy.size % 4 == 0) { "entropy must be 16, 20, 24, 28 or 32 bytes" }
         val checksumBits = entropy.size * 8 / 32
-        val bits = BitReader(concat(entropy, sha256(entropy)))
+        val packed = concat(entropy, sha256(entropy))
+        val bits = BitReader(packed)
         val wordCount = (entropy.size * 8 + checksumBits) / 11
-        return List(wordCount) { WORDS[bits.read(11)] }
+        return List(wordCount) { WORDS[bits.read(11)] }.also { packed.fill(0) }
     }
 
     /** Validates the words and returns the entropy they encode. */
@@ -63,16 +64,24 @@ object Bip39 {
         val entropy = packed.copyOf(entropyBytes)
         val expected = BitReader(sha256(entropy)).read(checksumBits)
         val actual = BitReader(packed).apply { skip(entropyBytes * 8) }.read(checksumBits)
+        packed.fill(0)
         if (expected != actual) throw InvalidMnemonicException(InvalidMnemonicException.Reason.CHECKSUM)
         return entropy
     }
 
     /** The 64-byte BIP39 seed. Validates the phrase first. [passphrase] is the optional BIP39 passphrase. */
     fun mnemonicToSeed(words: List<String>, passphrase: String = ""): ByteArray {
-        mnemonicToEntropy(words)
+        mnemonicToEntropy(words).fill(0) // only checking the words
         val mnemonic = Normalizer.normalize(words.joinToString(" "), Normalizer.Form.NFKD)
         val salt = Normalizer.normalize("mnemonic$passphrase", Normalizer.Form.NFKD)
-        return pbkdf2HmacSha512(utf8(mnemonic), utf8(salt), 2048, 64)
+        val mnemonicBytes = utf8(mnemonic)
+        val saltBytes = utf8(salt)
+        try {
+            return pbkdf2HmacSha512(mnemonicBytes, saltBytes, 2048, 64)
+        } finally {
+            mnemonicBytes.fill(0)
+            saltBytes.fill(0)
+        }
     }
 
     /** PBKDF2-HMAC-SHA512 over exact bytes (RFC 8018), so every platform derives the same seed. */

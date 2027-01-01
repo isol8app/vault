@@ -303,6 +303,31 @@ function swapCases(): SwapCase[] {
       ],
       expected: declineRule("wrapping SOL only as part of a swap involving SOL"),
     },
+    {
+      name: "decline_swap_then_sol_send",
+      description: "A live swap with a SOL send to someone else added below it, where it could go unnoticed.",
+      instructions: [...instructionsOf(pomp), ix.systemTransfer(VAULT, RECIPIENT, 40_000_000_000n)],
+      expected: declineRule("a swap can't share a transaction with a send"),
+      v1: true,
+    },
+    {
+      name: "decline_sol_send_then_swap",
+      description: "A SOL send with a live swap the user didn't ask for added below it.",
+      instructions: [instructionsOf(pomp)[0]!, ix.systemTransfer(VAULT, RECIPIENT, 100_000_000n), ...instructionsOf(pomp).slice(1)],
+      expected: declineRule("a swap can't share a transaction with a send"),
+      v1: true,
+    },
+    {
+      name: "decline_swap_with_token_send",
+      description: "A live swap with a USDC send to someone else added below it.",
+      instructions: [
+        ...instructionsOf(pomp),
+        ix.createAtaIdempotent(VAULT, associatedTokenAddress(RECIPIENT, usdc, TOKEN_PROGRAM), RECIPIENT, usdc, TOKEN_PROGRAM),
+        ix.tokenTransferChecked(associatedTokenAddress(VAULT, usdc, TOKEN_PROGRAM), usdc, associatedTokenAddress(RECIPIENT, usdc, TOKEN_PROGRAM), VAULT, 1_000_000n, 6, TOKEN_PROGRAM),
+      ],
+      expected: declineRule("a swap can't share a transaction with a send"),
+      v1: true,
+    },
   );
   return cases;
 }
