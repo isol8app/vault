@@ -44,6 +44,12 @@ object Pairing {
         return concat(SIGNING_DOMAIN, u8(0), APPLICATION_DOMAIN, u8(0), u8(1), signer, u16le(body.size), body)
     }
 
+    /** Major and minor of the app's version name ("1.2.3" or "1.2.3-dev"), as the pairing answer reports them; 0.0 if unreadable. */
+    fun majorMinor(versionName: String?): Pair<Int, Int> {
+        val parts = Regex("^(\\d{1,4})\\.(\\d{1,4})(?:[.-].*)?$").find(versionName ?: "")?.groupValues ?: return 0 to 0
+        return parts[1].toInt() to parts[2].toInt()
+    }
+
     fun respond(signer: Ed25519Signer, request: Payload.PairRequest, accountIndex: Long, major: Int, minor: Int): Payload.PairResponse {
         val message = offchainMessageV0(statement(request.origin, signer.publicKey, request.challenge), signer.publicKey)
         return Payload.PairResponse(signer.publicKey, accountIndex, major, minor, signer.sign(message))

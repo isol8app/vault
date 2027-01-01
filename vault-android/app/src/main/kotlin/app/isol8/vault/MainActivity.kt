@@ -972,10 +972,11 @@ class MainActivity : Activity() {
                     field.text.clear()
                     if (!gate()) return@button
                     working("Signing the pairing. This takes a few seconds.", {
+                        val (major, minor) = Pairing.majorMinor(packageManager.getPackageInfo(packageName, 0).versionName)
                         val secret = openVault(passphrase)
                         try {
                             val signer = SolanaKeys.signer(Bip39.entropyToMnemonic(secret.entropy), secret.bip39Passphrase)
-                            Payload.encode(Pairing.respond(signer, request, 0, APP_VERSION_MAJOR, APP_VERSION_MINOR)) to
+                            Payload.encode(Pairing.respond(signer, request, 0, major, minor)) to
                                 Base58.encode(signer.publicKey)
                         } finally {
                             secret.wipe()
@@ -1480,8 +1481,6 @@ class MainActivity : Activity() {
         const val OFFICIAL_ORIGIN = "isol8.app"
         /** At or above this slippage (15%), signing a swap needs a deliberate tick first. */
         const val EXTREME_SLIPPAGE_BPS = 1_500
-        const val APP_VERSION_MAJOR = 1
-        const val APP_VERSION_MINOR = 0
         /** Until the vault is independently audited (the site's PUBLIC_BETA says the same). */
         const val PUBLIC_BETA = true
         const val BETA_NOTE = "isol8 is in public beta and hasn't been independently audited yet. Start with an amount you could afford to lose."

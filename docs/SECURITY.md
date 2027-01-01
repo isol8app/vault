@@ -87,7 +87,7 @@ Swaps go through Jupiter's on-chain program (`JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi
 
 ## Claims from Streamflow
 
-From version 1.1.0 the vault can claim unlocked tokens from a vesting or lock contract on Streamflow's program (`strmRqUCoQUgGUan5YhzUZa6KqdzwX5L6FpUxfmKg5m`). It checks every account named in the instruction, and refuses creating, changing, transferring or cancelling a contract. As with Jupiter, it relies on that program doing what it says, and others can upgrade it. [STREAMFLOW.md](STREAMFLOW.md) has the details.
+From version 1.1.1 the vault can claim unlocked tokens from a vesting or lock contract on Streamflow's program (`strmRqUCoQUgGUan5YhzUZa6KqdzwX5L6FpUxfmKg5m`). It checks every account named in the instruction, and refuses creating, changing, transferring or cancelling a contract. As with Jupiter, it relies on that program doing what it says, and others can upgrade it. [STREAMFLOW.md](STREAMFLOW.md) has the details.
 
 ## The bridge
 
