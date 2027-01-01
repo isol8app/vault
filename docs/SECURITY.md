@@ -68,6 +68,7 @@ The full rules are in [PROTOCOL.md §6](PROTOCOL.md). In short:
 - **Recipients are proven.** A token send must name its recipient's owner, and the vault re-derives the account from it.
 - **At most one send per transaction,** so a second one can't hide below the one you asked for.
 - **Swaps can only pay the vault.** Source and destination are the vault's own token accounts, re-derived, and the output can't be redirected. isol8's fee is capped at 0.5% and can only go to isol8's fee account (below).
+- **Streamflow claims can only pay the vault.** The only Streamflow instruction it signs is claiming everything unlocked, into the vault's own token account, with nothing else in the transaction but opening that account.
 - **Closing an account and withdrawing from a nonce account only pay the vault.**
 - **The network fee is shown as a maximum,** with a warning above 0.01 SOL.
 - **Saved addresses:** a destination a few characters off a saved one, or with the same first and last four characters, gets a warning, and declining becomes the default button.
@@ -83,6 +84,10 @@ Swaps go through Jupiter's on-chain program (`JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi
 [SWAPS.md](SWAPS.md) has the details.
 
 **isol8's fee account:** `oEGXn2LVvr43XTGtdh1JZzD3e8FAutjFzyBgCa7R7iw`, built into the app. Swap fees may only go to its token accounts.
+
+## Claims from Streamflow
+
+From version 1.1.0 the vault can claim unlocked tokens from a vesting or lock contract on Streamflow's program (`strmRqUCoQUgGUan5YhzUZa6KqdzwX5L6FpUxfmKg5m`). It checks every account named in the instruction, and refuses creating, changing, transferring or cancelling a contract. As with Jupiter, it relies on that program doing what it says, and others can upgrade it. [STREAMFLOW.md](STREAMFLOW.md) has the details.
 
 ## The bridge
 
@@ -105,6 +110,7 @@ Swaps go through Jupiter's on-chain program (`JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi
 
 - **Mint properties** such as Token-2022 extensions (transfer fees, permanent delegates) and freeze authorities. They live in the mint account, not in the transaction. With a transfer-fee token, "Send 100" is what leaves the vault; the recipient may get less.
 - **Accounts a swap route opens.** The vault reads the transaction, not its effects; the dashboard simulates swaps and shows these before you sign.
+- **How much a Streamflow claim pays.** The amount isn't in the transaction. The vault says so; the dashboard simulates the claim and shows the amount before you sign.
 - **Whether a destination is safe.** The vault can only compare it with your saved addresses.
 
 ## Reviews

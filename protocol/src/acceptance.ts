@@ -46,6 +46,12 @@ export const HIGH_SLIPPAGE_BPS = 300;
 /** Longest memo the vault shows, in bytes. */
 export const MAX_MEMO_BYTES = 256;
 
+/** Streamflow's vesting and lock program and the only instruction of it the vault signs: claiming (docs/STREAMFLOW.md). */
+export const STREAMFLOW_PROGRAM = "strmRqUCoQUgGUan5YhzUZa6KqdzwX5L6FpUxfmKg5m";
+export const STREAMFLOW_TREASURY = "5SEpbdjFK5FxwTvfsGMXVQTD2v4M2c5tyRTxhdsPkgDw";
+/** withdraw(u64::MAX), "everything unlocked", then 10 zero bytes: the exact data Streamflow's SDK sends. */
+export const STREAMFLOW_CLAIM_ALL = "b712469c946da122" + "ff".repeat(8) + "00".repeat(10);
+
 /** Decimals the vault knows offline, for its named mints. Other mints need an on-chain decimals check. */
 export const KNOWN_DECIMALS: Record<string, number> = {
   So11111111111111111111111111111111111111112: 9,
@@ -95,6 +101,8 @@ export type Action =
   | { kind: "close_token_account"; account: string }
   /** SOL withdrawn from a nonce account back to the vault; withdrawing all of it closes the account. */
   | { kind: "withdraw_nonce_account"; account: string; lamports: string }
+  /** Everything unlocked in a Streamflow contract, claimed into the vault's own token account. The amount isn't in the transaction. */
+  | { kind: "streamflow_claim"; contract: string; mint: string; to_account: string; mint_symbol?: string }
   | {
       kind: "swap";
       in_mint: string;
@@ -161,6 +169,7 @@ type Item =
   | { t: "close"; account: Uint8Array; wsol: boolean }
   | { t: "withdraw_nonce"; nonce: Uint8Array; lamports: bigint }
   | { t: "decimals"; program: Uint8Array; mint: Uint8Array; decimals: number }
+  | { t: "claim"; contract: Uint8Array; mint: Uint8Array; program: Uint8Array; ata: Uint8Array }
   | {
       t: "swap";
       inMint: Uint8Array;
@@ -389,6 +398,22 @@ function evaluate(request: SignTxRequest, state: VaultState): Decision {
       return { t: "swap", inMint, outMint, inAmount, quotedOut, slippageBps, feeBps, feeMint };
     }
 
+    if (b58(program) === STREAMFLOW_PROGRAM) {
+      // withdraw: authority 0, recipient 1, recipient's tokens 2, contract 3, escrow 4, treasury 5 and its tokens 6,
+      // partner 7 and its tokens 8, mint 9, token program 10. More accounts would be a transfer hook's: not supported.
+      rule(toHex(ix.data) === STREAMFLOW_CLAIM_ALL, "the only Streamflow instruction the vault signs is claiming everything unlocked");
+      rule(acc.length === 11, "a Streamflow claim needs exactly 11 accounts");
+      rule(isVault(acc[0]!) && isVault(acc[1]!), "a Streamflow claim must be by the vault, for the vault");
+      const [ata, contract, escrow, partner, mint, tokenProgram] = [key(acc[2]!), key(acc[3]!), key(acc[4]!), key(acc[7]!), key(acc[9]!), key(acc[10]!)];
+      rule(isTokenProgram(tokenProgram), "unknown token program in the claim");
+      rule(equal(ata, associatedTokenAddress(signer, mint, tokenProgram)), "a claim must pay into the vault's own token account");
+      rule(![contract, escrow, partner].some((k) => equal(k, signer) || equal(k, ata)), "a claim must not name the vault's own accounts as the contract's");
+      const treasury = base58Decode(STREAMFLOW_TREASURY);
+      rule(equal(key(acc[5]!), treasury) && equal(key(acc[6]!), associatedTokenAddress(treasury, mint, tokenProgram)), "a claim's Streamflow fee must go to Streamflow's treasury");
+      rule(equal(key(acc[8]!), associatedTokenAddress(partner, mint, tokenProgram)), "a claim's partner token account must be the partner's own");
+      return { t: "claim", contract, mint, program: tokenProgram, ata };
+    }
+
     return decline(DECLINE_UNSUPPORTED, `unknown program ${b58(program)}`);
   });
 
@@ -402,6 +427,14 @@ function evaluate(request: SignTxRequest, state: VaultState): Decision {
   const swap = swaps[0];
   const swapUsesSol = swap?.t === "swap" && (b58(swap.inMint) === WSOL_MINT || b58(swap.outMint) === WSOL_MINT);
   rule(swapUsesSol || !items.some((i) => i.t === "wrap" || i.t === "sync"), "wrapping SOL only as part of a swap involving SOL");
+  // A claim stands alone: the vault can't know its amount, so nothing that spends may sit next to it.
+  const claim = items.find((i) => i.t === "claim");
+  if (claim?.t === "claim") {
+    rule(
+      items.every((i) => i === claim || i.t === "advance" || i.t === "cu_limit" || i.t === "cu_price" || (i.t === "create_ata" && equal(i.ata, claim.ata))),
+      "a claim may only come with opening the vault's own account for the claimed token",
+    );
+  }
   // Decimals come from the vault's own list or an on-chain check in this transaction, never from the hot side alone.
   const decimalsOf = (mint: Uint8Array): number => {
     const known = KNOWN_DECIMALS[b58(mint)];
@@ -473,6 +506,13 @@ function evaluate(request: SignTxRequest, state: VaultState): Decision {
       case "sync":
       case "decimals":
         break;
+      case "claim": {
+        const a: Action = { kind: "streamflow_claim", contract: b58(it.contract), mint: b58(it.mint), to_account: b58(it.ata) };
+        const symbol = KNOWN_MINTS[b58(it.mint)];
+        if (symbol) a.mint_symbol = symbol;
+        actions.push(a);
+        break;
+      }
       case "swap": {
         const minOut = (it.quotedOut * BigInt(10_000 - it.slippageBps) + 9_999n) / 10_000n;
         const a: Action = {

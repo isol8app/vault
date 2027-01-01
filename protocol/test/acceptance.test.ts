@@ -106,3 +106,9 @@ test("a vault without a fee owner refuses any swap fee, and signs fee-free swaps
   assert.equal(d.decision === "decline" && d.why, "this vault doesn't allow swap fees");
   assert.equal(evaluateSignRequest(requestOf(noFee), state).decision, "accept");
 });
+
+test("every Streamflow claim vector gets the expected decision, for the expected reason", () => {
+  const claims = load("claims.json").cases;
+  assert.ok(claims.length >= 20);
+  for (const c of claims) assert.deepEqual(evaluateSignRequest(requestOf(c), state), c.expected, c.name);
+});

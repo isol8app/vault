@@ -192,7 +192,7 @@ Checks run in this order, and the first failure decides the reason.
 - The message must parse strictly (§9). Otherwise `0x05`.
 - v0 with any address table lookup: `0x03`. v0 without lookups: `0x06`. **Legacy and v1 messages only.**
 - **v1 (SIMD-0385, version byte `0x81`):** fixed-width, little-endian fields and no lookup tables, so the vault still sees every account. Its compute unit limit, loaded-accounts data size and priority fee are header fields; a v1 message with ComputeBudget instructions is refused (`0x06`), and its maximum fee is 5000 × signatures + the header's priority fee in lamports. Used for swaps, whose routes don't fit a legacy transaction (docs/SWAPS.md).
-- Exactly **one required signature, equal to `signer`**, which is therefore also the fee payer. Otherwise `0x06`. Later versions (Streamflow locks) will allow extra signers, shown to the user.
+- Exactly **one required signature, equal to `signer`**, which is therefore also the fee payer. Otherwise `0x06`.
 
 **3. Supported programs and instructions.** Anything else is refused with `0x02`. Wrong usage of a supported instruction is refused with `0x06`.
 
@@ -208,6 +208,7 @@ Checks run in this order, and the first failure decides the reason.
 | System | `WithdrawNonceAccount` | Exactly 5 accounts; recipient = the vault; authority = the vault; the RecentBlockhashes and Rent sysvars. Withdrawing everything closes the nonce account (only possible in a transaction that doesn't use it, so with a recent blockhash). Shown as `withdraw_nonce_account` |
 | Associated Token Account | `Create` (data empty or `0`), `CreateIdempotent` (`1`) | Exactly 6 accounts; payer = the vault; System program; Token or Token-2022; account address = the associated token address of the named owner and mint |
 | Memo (`MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr`) | Memo | No accounts; valid UTF-8; at most 256 bytes; no control or formatting characters (Unicode Cc, Cf, Zl, Zp: line breaks, direction overrides, zero-width characters), which could make a memo look like more of the review screen |
+| Streamflow (`strmRqUCoQUgGUan5YhzUZa6KqdzwX5L6FpUxfmKg5m`) | `withdraw`, everything unlocked | Exactly 11 accounts; authority and recipient = the vault; into the vault's own associated token account; fees only to Streamflow's treasury and the contract's partner; nothing else in the transaction but the nonce advance, compute budget and opening that token account. Full rules: [STREAMFLOW.md](STREAMFLOW.md) |
 
 Consequences worth knowing:
 - **Plain token `Transfer` is refused.** It carries no mint or decimals, so the vault couldn't show a correct amount.
@@ -263,6 +264,7 @@ The evaluator's output, which is also the `expected` field of each transaction v
 | `create_nonce_account` | `account`, `seed`, `lamports`, `authority` |
 | `close_token_account` | `account` (rent back to the vault) |
 | `withdraw_nonce_account` | `account`, `lamports` (back to the vault) |
+| `streamflow_claim` | `contract`, `mint`, `to_account`, optional `mint_symbol`. No amount: it isn't in the transaction |
 
 | Warning `code` | Fields |
 |---|---|

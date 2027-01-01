@@ -8,6 +8,7 @@ import { publicKeyFromSeed, sha256 } from "./crypto.ts";
 import { encodeFrames, frameText, payloadId, PROTOCOL_VERSION, MAX_CHUNK } from "./frame.ts";
 import { envelopeVectors } from "./envelope.ts";
 import { keyVectors } from "./keys.ts";
+import { claimVectors } from "./claimVectors.ts";
 import { swapVectors } from "./swapVectors.ts";
 import { createPairResponse, offchainMessageV0, pairingStatement } from "./pairing.ts";
 import {
@@ -699,6 +700,7 @@ export function buildVectors() {
     "pairing.json": pairingVectors(),
     "transactions.json": transactionVectors(),
     "swaps.json": swapVectors(),
+    "claims.json": claimVectors(),
     "invalid.json": invalidVectors(),
     "keys.json": keyVectors(),
     "envelopes.json": envelopeVectors(),

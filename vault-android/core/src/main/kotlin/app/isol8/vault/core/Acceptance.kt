@@ -25,6 +25,8 @@ sealed class Action {
     data class CloseTokenAccount(val account: String) : Action()
     /** SOL withdrawn from a nonce account back to the vault; withdrawing all of it closes the account. */
     data class WithdrawNonceAccount(val account: String, val lamports: String) : Action()
+    /** Everything unlocked in a Streamflow contract, claimed into the vault's own token account. The amount isn't in the transaction. */
+    data class StreamflowClaim(val contract: String, val mint: String, val toAccount: String, val mintSymbol: String? = null) : Action()
     /** A Jupiter route_v2 swap (docs/SWAPS.md): amounts in base units, decimals proven on chain or known offline. */
     data class Swap(
         val inMint: String,
@@ -109,6 +111,12 @@ object Acceptance {
     /** Longest memo the vault shows, in bytes. */
     const val MAX_MEMO_BYTES = 256
 
+    /** Streamflow's vesting and lock program and the only instruction of it the vault signs: claiming (docs/STREAMFLOW.md). */
+    const val STREAMFLOW_PROGRAM = "strmRqUCoQUgGUan5YhzUZa6KqdzwX5L6FpUxfmKg5m"
+    const val STREAMFLOW_TREASURY = "5SEpbdjFK5FxwTvfsGMXVQTD2v4M2c5tyRTxhdsPkgDw"
+    /** withdraw(u64::MAX), "everything unlocked", then 10 zero bytes: the exact data Streamflow's SDK sends. */
+    const val STREAMFLOW_CLAIM_ALL = "b712469c946da122" + "ffffffffffffffff" + "00000000000000000000"
+
     /** Decimals the vault knows offline, for its named mints. Other mints need an on-chain decimals check. */
     val KNOWN_DECIMALS: Map<String, Int> = mapOf(
         "So11111111111111111111111111111111111111112" to 9,
@@ -149,6 +157,7 @@ object Acceptance {
         class Close(val account: ByteArray, val wsol: Boolean) : Item()
         class WithdrawNonce(val nonce: ByteArray, val lamports: ULong) : Item()
         class Decimals(val program: ByteArray, val mint: ByteArray, val decimals: Int) : Item()
+        class Claim(val contract: ByteArray, val mint: ByteArray, val ata: ByteArray) : Item()
         class Swap(
             val inMint: ByteArray,
             val outMint: ByteArray,
@@ -205,6 +214,14 @@ object Acceptance {
         val swap = swaps.firstOrNull()
         val swapUsesSol = swap != null && (Base58.encode(swap.inMint) == WSOL_MINT || Base58.encode(swap.outMint) == WSOL_MINT)
         rule(swapUsesSol || items.none { it is Item.Wrap || it is Item.Sync }, "wrapping SOL only as part of a swap involving SOL")
+        // A claim stands alone: the vault can't know its amount, so nothing that spends may sit next to it.
+        val claim = items.filterIsInstance<Item.Claim>().firstOrNull()
+        if (claim != null) {
+            rule(
+                items.all { it === claim || it is Item.Advance || it is Item.CuLimit || it is Item.CuPrice || (it is Item.CreateAta && bytesEqual(it.ata, claim.ata)) },
+                "a claim may only come with opening the vault's own account for the claimed token",
+            )
+        }
         // Decimals come from the vault's own list or an on-chain check in this transaction, never from the hot side alone.
         fun decimalsOf(mint: ByteArray): Int {
             KNOWN_DECIMALS[Base58.encode(mint)]?.let { return it }
@@ -247,6 +264,10 @@ object Acceptance {
                 // Closing the vault's own wSOL account is an unwrap: its wrapped SOL and rent come back as SOL.
                 is Item.Close -> actions.add(if (item.wsol) Action.UnwrapSol else Action.CloseTokenAccount(Base58.encode(item.account)))
                 is Item.Sync, is Item.Decimals -> {}
+                is Item.Claim -> {
+                    val mint = Base58.encode(item.mint)
+                    actions.add(Action.StreamflowClaim(Base58.encode(item.contract), mint, Base58.encode(item.ata), KNOWN_MINTS[mint]))
+                }
                 is Item.Swap -> {
                     val minOut = item.quotedOut.toBigInteger().multiply(BigInteger.valueOf(10_000L - item.slippageBps))
                         .add(BigInteger.valueOf(9_999)).divide(BigInteger.valueOf(10_000))
@@ -518,6 +539,32 @@ object Acceptance {
                 }
             }
             return Item.Swap(inMint, outMint, inAmount, quotedOut, slippageBps, feeBps, feeMint)
+        }
+
+        if (Base58.encode(program) == STREAMFLOW_PROGRAM) {
+            // withdraw: authority 0, recipient 1, recipient's tokens 2, contract 3, escrow 4, treasury 5 and its tokens 6,
+            // partner 7 and its tokens 8, mint 9, token program 10. More accounts would be a transfer hook's: not supported.
+            rule(hex(ix.data) == STREAMFLOW_CLAIM_ALL, "the only Streamflow instruction the vault signs is claiming everything unlocked")
+            rule(acc.size == 11, "a Streamflow claim needs exactly 11 accounts")
+            rule(isVault(acc[0]) && isVault(acc[1]), "a Streamflow claim must be by the vault, for the vault")
+            val ata = key(acc[2])
+            val contract = key(acc[3])
+            val partner = key(acc[7])
+            val mint = key(acc[9])
+            val tokenProgram = key(acc[10])
+            rule(isTokenProgram(tokenProgram), "unknown token program in the claim")
+            rule(bytesEqual(ata, Solana.associatedTokenAddress(signer, mint, tokenProgram)), "a claim must pay into the vault's own token account")
+            rule(
+                listOf(contract, key(acc[4]), partner).none { bytesEqual(it, signer) || bytesEqual(it, ata) },
+                "a claim must not name the vault's own accounts as the contract's",
+            )
+            val treasury = Base58.address(STREAMFLOW_TREASURY)
+            rule(
+                bytesEqual(key(acc[5]), treasury) && bytesEqual(key(acc[6]), Solana.associatedTokenAddress(treasury, mint, tokenProgram)),
+                "a claim's Streamflow fee must go to Streamflow's treasury",
+            )
+            rule(bytesEqual(key(acc[8]), Solana.associatedTokenAddress(partner, mint, tokenProgram)), "a claim's partner token account must be the partner's own")
+            return Item.Claim(contract, mint, ata)
         }
 
         decline(DECLINE_UNSUPPORTED, "unknown program ${Base58.encode(program)}")

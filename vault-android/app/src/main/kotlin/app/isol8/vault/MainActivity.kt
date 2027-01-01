@@ -1250,6 +1250,14 @@ class MainActivity : Activity() {
             ui.body("$n. Close an empty token account and return its rent to this vault."),
             ui.note("Account ${a.account}. The token program refuses to close an account that still holds tokens, so nothing else can leave."),
         )
+        is Action.StreamflowClaim -> listOf(
+            ui.amount("Claim", "everything unlocked, in ${if (a.mint == Acceptance.WSOL_MINT) "wrapped SOL" else a.mintSymbol ?: "tokens"}"),
+            ui.note("Into this vault's own token account. The amount isn't in the transaction, so this offline vault can't show it: the dashboard does."),
+            if (a.mintSymbol == null) ui.note("Token (mint), not one this vault can name:") else null,
+            if (a.mintSymbol == null) ui.address(a.mint) else null,
+            ui.note("Streamflow contract"),
+            ui.address(a.contract),
+        )
         is Action.Swap -> {
             fun name(symbol: String?, mint: String) = if (mint == Acceptance.WSOL_MINT) "SOL" else symbol ?: "tokens"
             val inName = name(a.inSymbol, a.inMint)

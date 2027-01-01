@@ -123,6 +123,28 @@ class VectorsTest {
     }
 
     @Test
+    fun claims() {
+        val cases = obj("claims.json").getJSONArray("cases").objects()
+        assertTrue(cases.size >= 20)
+        for (c in cases) {
+            val name = c.getString("name")
+            val request = assertIs<Payload.SignTxRequest>(Payload.decode(Frames.decodeAll(c.getJSONObject("request").getJSONArray("frames").strings())), name)
+            assertEquals(c.getString("message_hex"), hex(request.message), name)
+            val decision = Acceptance.evaluate(request, state)
+            val expected = c.getJSONObject("expected")
+            if (expected.getString("decision") == "accept") {
+                assertIs<Decision.Accept>(decision, "$name: $decision")
+                assertEquals(expected.toMap(), decision.toJson(), name)
+                assertEquals(c.getJSONObject("response").getString("payload_hex"), hex(Payload.encode(TxSigning.respond(signer, request))), name)
+            } else {
+                val d = assertIs<Decision.Decline>(decision, "$name: $decision")
+                assertEquals(expected.getInt("reason"), d.reason, "$name: ${d.why}")
+                assertEquals(expected.getString("why"), d.why, name)
+            }
+        }
+    }
+
+    @Test
     fun invalidInputs() {
         for (c in arr("invalid.json").objects()) {
             val e = assertFailsWith<ProtocolException>(c.getString("name")) { Payload.decode(Frames.decodeAll(c.getJSONArray("frames").strings())) }
@@ -207,6 +229,10 @@ fun Action.toJson(): Map<String, Any> = when (this) {
     is Action.UnwrapSol -> mapOf("kind" to "unwrap_sol")
     is Action.CloseTokenAccount -> mapOf("kind" to "close_token_account", "account" to account)
     is Action.WithdrawNonceAccount -> mapOf("kind" to "withdraw_nonce_account", "account" to account, "lamports" to lamports)
+    is Action.StreamflowClaim -> buildMap {
+        put("kind", "streamflow_claim"); put("contract", contract); put("mint", mint); put("to_account", toAccount)
+        mintSymbol?.let { put("mint_symbol", it) }
+    }
     is Action.Swap -> buildMap {
         put("kind", "swap"); put("in_mint", inMint); put("in_amount", inAmount); put("in_decimals", inDecimals)
         put("out_mint", outMint); put("quoted_out_amount", quotedOutAmount); put("min_out_amount", minOutAmount); put("out_decimals", outDecimals)
