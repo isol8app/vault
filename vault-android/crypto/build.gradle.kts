@@ -20,7 +20,7 @@ dependencies {
     implementation(project(":core"))
     // The vault's only third-party runtime library. Used through its low-level ("lightweight") API,
     // never registered as a JCA provider, so it can't clash with Android's internal copy.
-    implementation("org.bouncycastle:bcprov-jdk18on:1.80")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
 
     testImplementation(kotlin("test"))
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")

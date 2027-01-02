@@ -35,6 +35,29 @@ data class PassphraseAttempts(val failures: Int = 0, val waitSeconds: Long = 0) 
         fun waitFor(failures: Int): Long =
             if (failures <= FREE_TRIES) 0 else WAITS[minOf(failures - FREE_TRIES, WAITS.size) - 1]
 
+        /**
+         * One try at the passphrase, counted as wrong before it's made and forgiven if it's right. Counting afterwards
+         * could be dodged: with the screen off the Keystore can't write the count, so turning it off while the vault was
+         * checking left a wrong try uncounted. If [save] can't write, it throws and nothing is tried.
+         * [isWrong]: whether a failure means the passphrase was wrong; any other failure gives the try back.
+         */
+        fun <T> tryCounted(
+            before: PassphraseAttempts,
+            save: (PassphraseAttempts) -> Unit,
+            isWrong: (Exception) -> Boolean,
+            attempt: () -> T,
+        ): T {
+            save(before.failed())
+            val result = try {
+                attempt()
+            } catch (e: Exception) {
+                if (!isWrong(e)) runCatching { save(before) }
+                throw e
+            }
+            runCatching { save(PassphraseAttempts()) }
+            return result
+        }
+
         fun decode(bytes: ByteArray): PassphraseAttempts {
             val r = Reader(bytes)
             if (r.u8() != VERSION) throw ProtocolException("BAD_FIELD", "unknown attempts version")

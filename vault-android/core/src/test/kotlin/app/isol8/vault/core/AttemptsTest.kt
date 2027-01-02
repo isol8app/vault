@@ -33,4 +33,43 @@ class AttemptsTest {
         assertFailsWith<ProtocolException> { PassphraseAttempts.decode(a.encode() + 0) }
         assertFailsWith<ProtocolException> { PassphraseAttempts.decode(a.encode().copyOf(5)) }
     }
+
+    private class Wrong : Exception()
+
+    /** A store whose writes fail while the screen is off; clearing (deleting the file) always works. */
+    private class Store(var value: PassphraseAttempts = PassphraseAttempts()) {
+        var screenOn = true
+        fun save(a: PassphraseAttempts) {
+            check(screenOn || a == PassphraseAttempts()) { "the Keystore is locked" }
+            value = a
+        }
+        fun tryIt(attempt: () -> String) = PassphraseAttempts.tryCounted(value, ::save, { it is Wrong }, attempt)
+    }
+
+    @Test
+    fun aWrongTryCountsEvenIfTheScreenGoesOffWhileItRuns() {
+        val store = Store()
+        repeat(6) {
+            store.screenOn = true
+            assertFailsWith<Wrong> { store.tryIt { store.screenOn = false; throw Wrong() } }
+        }
+        assertEquals(PassphraseAttempts(failures = 6, waitSeconds = 60), store.value)
+    }
+
+    @Test
+    fun nothingIsTriedWhenItCantBeCounted() {
+        val store = Store().apply { screenOn = false }
+        var tried = false
+        assertFailsWith<IllegalStateException> { store.tryIt { tried = true; "secret" } }
+        assertFalse(tried)
+    }
+
+    @Test
+    fun theRightPassphraseClearsTheCountAndOtherFailuresGiveTheTryBack() {
+        val store = Store(PassphraseAttempts(failures = 5))
+        assertFailsWith<IllegalArgumentException> { store.tryIt { throw IllegalArgumentException("damaged") } }
+        assertEquals(PassphraseAttempts(failures = 5), store.value)
+        assertEquals("secret", store.tryIt { store.screenOn = false; "secret" })
+        assertEquals(PassphraseAttempts(), store.value)
+    }
 }

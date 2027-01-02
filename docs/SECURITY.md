@@ -55,7 +55,7 @@ Malware built into a phone's system image by its maker survives a factory reset 
   - That, sealed again with AES-256-GCM under an Android Keystore key: in StrongBox where the phone has one, else the TEE, and usable only while the phone is unlocked.
 
   A copied file is useless without this phone's Keystore, and the phone is useless without the passphrase. Nothing is ever backed up: Android backup and device transfer are off for the app.
-- **Wrong passphrases:** five free tries, then a wait of 1, 5 and 30 minutes, then an hour after each wrong one. The wait counts down only while its screen is open, so changing the clock or restarting doesn't skip it. There's no auto-wipe: wiping only helps someone who wants to destroy, and the phrase is the real backup.
+- **Wrong passphrases:** five free tries, then a wait of 1, 5 and 30 minutes, then an hour after each wrong one. The wait counts down only while its screen is open, so changing the clock or restarting doesn't skip it. Each try is counted before it's made, so turning the screen off while the vault checks doesn't lose the count. There's no auto-wipe: wiping only helps someone who wants to destroy, and the phrase is the real backup.
 - **Secrets are short-lived.** Leaving the app or turning the screen off wipes them and locks the vault, including when an unlock finishes in the background. Screenshots, screen recording and recent-apps previews are blocked.
 - **Deleting the vault** removes its file and its Keystore key. It needs no passphrase, since a forgotten passphrase is the usual reason to delete. It asks you to confirm you have your recovery phrase first.
 

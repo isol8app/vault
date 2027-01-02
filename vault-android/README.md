@@ -33,7 +33,7 @@ Native Kotlin, Android 10 (API 29) or newer, target Android 16 (API 36). License
 | Restore | The word count, then each word through the app's own letter keys and word picker, never the system keyboard. Then a review with tap-to-fix, and an address preview to confirm it's the expected wallet. |
 | Check my backup | Type the words from your paper. The vault answers only "matches" or "doesn't match", never which word is wrong, and never shows its own words. |
 | Pair | Scans the dashboard's pairing request and shows which site is asking. Release builds pair only with `isol8.app`. The answer is shown as a QR code. |
-| Sign | Passphrase first, then scan the request. The review is built only from an accepted decision: warnings first, exact amounts, addresses in groups of four, unknown tokens by mint address. Then **hold to sign** (1.5 s; a tap does nothing). Declining shows a code that tells the dashboard nothing was signed. |
+| Sign | Passphrase first, then scan the request. The review is built only from an accepted decision: warnings first, exact amounts, addresses in groups of four, unknown tokens by mint address. Then **hold to sign** (1.5 s; a tap does nothing; refused while another app draws over the vault). Declining shows a code that tells the dashboard nothing was signed. |
 | Address book, fee warning | Saved addresses (names: printable ASCII, 1–32 characters) label recipients and trigger lookalike and near-miss warnings. The fee-warning threshold defaults to 0.01 SOL. Editing either needs the passphrase. |
 | Delete | Removes the vault and its Keystore key, after confirming you have your recovery phrase. |
 | Device report, diagnostics | Where the key lives (StrongBox, TEE or software), bootloader and verified-boot state from key attestation, OS and patch level, and a tier. Diagnostics shows the app's permissions. |
@@ -56,7 +56,7 @@ Formats:
 
 The same Keystore key protects two small files, each with its own purpose in the authenticated data, so neither can be swapped for the other or for the vault:
 - **`settings.bin`** (`core/Settings.kt`): `"I8ST" | 1 | threshold u64 | count u16 | entries (address[32] | len u8 | label)`, decoded strictly. A damaged settings file stops signing rather than dropping the address book's checks.
-- **`attempts.bin`** (`core/Attempts.kt`): `1 | failures u32 | waitSeconds u32`. Five wrong passphrases are free; after that each one earns a wait of 1, 5 and 30 minutes, then an hour. The wait counts down only while its screen is open, and a right passphrase resets the count.
+- **`attempts.bin`** (`core/Attempts.kt`): `1 | failures u32 | waitSeconds u32`. Each try is saved as a wrong one before it's made, and taken back if it was right. Five wrong passphrases are free; after that each one earns a wait of 1, 5 and 30 minutes, then an hour. The wait counts down only while its screen is open, and a right passphrase resets the count.
 
 Removing the screen lock, a factory reset, or Android invalidating the Keystore key makes the vault unreadable by design. Recovery is always from the written-down phrase.
 
@@ -100,7 +100,7 @@ Debug builds warn that they're for test keys only, accept other pairing origins 
 - **Ed25519 is an interface** (`Ed25519Signer`). `crypto` implements it with BouncyCastle; the `core` tests use the JDK's built-in Ed25519.
 - **BIP39 uses its own PBKDF2-HMAC-SHA512 over exact UTF-8 bytes,** not the platform's `PBKDF2WithHmacSHA512`, whose character-to-byte conversion isn't guaranteed to match across JDK and Android versions.
 - **The BIP39 wordlist** ships as a resource and is checked against its published SHA-256 when first loaded.
-- **BouncyCastle (`bcprov-jdk18on` 1.80) through its lightweight API only,** never registered as a JCA provider, so it can't clash with Android's internal copy.
+- **BouncyCastle (`bcprov-jdk18on` 1.87) through its lightweight API only,** never registered as a JCA provider, so it can't clash with Android's internal copy.
 - **Key material is wiped where the code controls it** (entropy, seeds, SLIP-0010 nodes). BouncyCastle keeps its own copy of a private key, and Kotlin `String`s can't be wiped reliably, so signers are short-lived and secrets are dropped on every screen change.
 - **Cross-checks:**
   - RFC 8032 vectors;

@@ -1448,21 +1448,22 @@ class MainActivity : Activity() {
         PassphraseAttempts()
     }
 
-    /** The Keystore key only works while the phone is unlocked, so this can fail with the screen off. */
+    /** Throws if it can't be written: the Keystore key only works while the phone is unlocked. Clearing always works. */
+    private fun writeAttempts(attempts: PassphraseAttempts) =
+        if (attempts == PassphraseAttempts()) attemptsStore.deleteFile() else attemptsStore.save(attempts.encode())
+
     private fun saveAttempts(attempts: PassphraseAttempts) {
-        runCatching { if (attempts == PassphraseAttempts()) attemptsStore.deleteFile() else attemptsStore.save(attempts.encode()) }
+        runCatching { writeAttempts(attempts) }
     }
 
-    /** Opens the vault with [passphrase], counting a wrong one. Runs on the worker thread. */
+    /** Opens the vault with [passphrase]. The try is counted before it's made. Runs on the worker thread. */
     private fun openVault(passphrase: String): VaultSecret {
-        val secret = try {
-            VaultEnvelope.open(store.load(), passphrase)
-        } catch (e: VaultEnvelopeException) {
-            if (e.reason == VaultEnvelopeException.Reason.WRONG_PASSPHRASE_OR_TAMPERED) saveAttempts(loadAttempts().failed())
-            throw e
-        }
-        if (attemptsStore.exists()) saveAttempts(PassphraseAttempts())
-        return secret
+        val envelope = store.load()
+        return PassphraseAttempts.tryCounted(
+            before = loadAttempts(),
+            save = ::writeAttempts,
+            isWrong = { it is VaultEnvelopeException && it.reason == VaultEnvelopeException.Reason.WRONG_PASSPHRASE_OR_TAMPERED },
+        ) { VaultEnvelope.open(envelope, passphrase) }
     }
 
     /**

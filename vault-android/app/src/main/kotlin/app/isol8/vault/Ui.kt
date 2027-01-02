@@ -233,6 +233,7 @@ class Ui(private val activity: Activity) {
     /**
      * A button that acts only after being held for [holdMs], so a stray tap can't sign anything.
      * Releasing early cancels. A darker band fills it from the left while held.
+     * It refuses while another app draws over the vault: what you read might not be what the vault is showing.
      */
     fun holdButton(label: String, holdMs: Long = 1500, danger: Boolean = false, onDone: () -> Unit): Button {
         val b = if (danger) dangerButton(label) {} else primaryButton(label) {}
@@ -259,6 +260,13 @@ class Ui(private val activity: Activity) {
             }
             @Suppress("ClickableViewAccessibility")
             setOnTouchListener { v, e ->
+                if (coveredByAnotherApp(e)) {
+                    v.isPressed = false
+                    removeCallbacks(step)
+                    fill.level = 0
+                    text = "Another app is drawing over the vault: close it first"
+                    return@setOnTouchListener true
+                }
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         held = 0
@@ -278,6 +286,16 @@ class Ui(private val activity: Activity) {
                 true
             }
         }
+    }
+
+    /**
+     * Android marks a touch when another app's window covers that spot, and (trusted here from Android 12, where the
+     * system's own windows are left out) when one covers any other part of the screen.
+     */
+    private fun coveredByAnotherApp(e: MotionEvent): Boolean {
+        val marks = MotionEvent.FLAG_WINDOW_IS_OBSCURED or
+            if (Build.VERSION.SDK_INT >= 31) MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED else 0
+        return e.flags and marks != 0
     }
 
     /** A compact key for the word picker's letter keyboard. */
